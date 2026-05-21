@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Hello (sample)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fafafa;
+        --fg: #111;
+        --muted: #555;
+        --accent: #5b6cff;
+        --border: #e3e6ed;
+        --code-bg: #f0f1f5;
+      }
+      :root[data-vibe-theme="dark"] {
+        --bg: #0a0c12;
+        --fg: #f4f5f8;
+        --muted: #c1c6d2;
+        --accent: #8294ff;
+        --border: #2c3142;
+        --code-bg: #181b25;
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        height: 100%;
+      }
+      body {
+        padding: 24px;
+        line-height: 1.5;
+      }
+      h1 { margin: 0 0 8px 0; font-size: 18px; }
+      p { margin: 0 0 8px 0; color: var(--muted); }
+      code {
+        background: var(--code-bg);
+        padding: 1px 6px;
+        border-radius: 4px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+      }
+      .row { margin: 12px 0; display: flex; gap: 12px; align-items: center; }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 16px;
+        background: var(--bg);
+        margin-top: 12px;
+      }
+      pre {
+        white-space: pre-wrap;
+        word-break: break-all;
+        margin: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      [data-testid] { /* nothing — just a tag for Playwright assertions */ }
+    </style>
+  </head>
+  <body>
+    <h1 data-testid="hello-title">vibe-plugin-ui-hello</h1>
+    <p>
+      Sample plugin used by the doctor's Playwright E2E spec. The host
+      sends <code>host:init</code> after this iframe loads; the values
+      below come straight from that envelope.
+    </p>
+
+    <div class="row">
+      <span class="badge" data-testid="status">connecting…</span>
+      <span data-testid="theme-pill">theme: ?</span>
+      <span data-testid="locale-pill">locale: ?</span>
+    </div>
+
+    <div class="card" data-testid="init-card" hidden>
+      <p>
+        <strong>Mount point:</strong> <code data-testid="init-mount"></code>
+      </p>
+      <p>
+        <strong>Agent:</strong> <code data-testid="init-agent"></code>
+      </p>
+      <p>
+        <strong>Context:</strong>
+      </p>
+      <pre data-testid="init-context"></pre>
+    </div>
+
+    <script type="module">
+      // v1 postMessage envelope. Keep this file dependency-free so the
+      // bundle stays small and any failure is obvious in the test logs.
+      const ENVELOPE_VERSION = 1;
+
+      const allowedHostOrigins = new Set([
+        // The host writes `<allowed-origins>` at provisioning time;
+        // for the sample plugin we accept any origin whose hostname
+        // ends with a known burdenoff suffix. The agent's CSP
+        // frame-ancestors header still gates who can embed us, so this
+        // dual-check is defence-in-depth.
+        "localhost",
+        "127.0.0.1",
+      ]);
+
+      function isAllowedOrigin(origin) {
+        try {
+          const u = new URL(origin);
+          if (allowedHostOrigins.has(u.hostname)) return true;
+          if (u.hostname.endsWith(".local.burdenoff.com")) return true;
+          if (u.hostname === "vibecontrols.com" || u.hostname.endsWith(".vibecontrols.com"))
+            return true;
+          if (
+            u.hostname === "burdenoff.com" ||
+            u.hostname === "app.burdenoff.com" ||
+            u.hostname === "alphaapp.burdenoff.com"
+          )
+            return true;
+          return false;
+        } catch {
+          return false;
+        }
+      }
+
+      function emit(kind, payload, requestId) {
+        const envelope = { v: ENVELOPE_VERSION, source: "plugin", kind, payload };
+        if (requestId) envelope.requestId = requestId;
+        // The host always lives in our parent frame.
+        window.parent?.postMessage(envelope, "*");
+      }
+
+      function applyTheme(theme) {
+        const colorMode = theme?.colorMode === "dark" ? "dark" : "light";
+        if (colorMode === "dark") {
+          document.documentElement.setAttribute("data-vibe-theme", "dark");
+        } else {
+          document.documentElement.removeAttribute("data-vibe-theme");
+        }
+        const pill = document.querySelector('[data-testid="theme-pill"]');
+        if (pill) pill.textContent = `theme: ${colorMode}`;
+      }
+
+      function applyLocale(locale) {
+        const pill = document.querySelector('[data-testid="locale-pill"]');
+        if (pill) pill.textContent = `locale: ${locale ?? "?"}`;
+      }
+
+      function applyInit(init) {
+        const status = document.querySelector('[data-testid="status"]');
+        if (status) status.textContent = "ready";
+        const card = document.querySelector('[data-testid="init-card"]');
+        if (card) card.removeAttribute("hidden");
+        const mount = document.querySelector('[data-testid="init-mount"]');
+        if (mount) mount.textContent = init.mountPoint ?? "?";
+        const agent = document.querySelector('[data-testid="init-agent"]');
+        if (agent) agent.textContent = init.agentId ?? "?";
+        const ctx = document.querySelector('[data-testid="init-context"]');
+        if (ctx) ctx.textContent = JSON.stringify(init.context, null, 2);
+        applyTheme(init.theme);
+        applyLocale(init.locale);
+      }
+
+      window.addEventListener("message", (event) => {
+        if (!isAllowedOrigin(event.origin)) return;
+        const data = event.data;
+        if (!data || typeof data !== "object") return;
+        if (data.v !== ENVELOPE_VERSION) return;
+        if (data.source !== "host") return;
+        switch (data.kind) {
+          case "host:init":
+            applyInit(data.payload ?? {});
+            return;
+          case "host:theme-change":
+            applyTheme(data.payload);
+            return;
+          case "host:locale-change":
+            applyLocale(data.payload?.locale);
+            return;
+        }
+      });
+
+      // Announce we're ready exactly once. The host responds with
+      // `host:init` which feeds the panel above.
+      emit("plugin:ready", {
+        pluginId: "vibe-plugin-ui-hello",
+        pluginVersion: "2026.521.1",
+        sdkVersion: "1",
+        declaredCapabilities: {
+          restPaths: ["/ui/vibe-plugin-ui-hello"],
+          wsTopics: [],
+          rpcMethods: [],
+        },
+      });
+    </script>
+  </body>
+</html>
